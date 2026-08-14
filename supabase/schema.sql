@@ -62,6 +62,13 @@ for select
 to authenticated
 using (true);
 
+drop policy if exists "Authenticated admins can create places" on public.places;
+create policy "Authenticated admins can create places"
+on public.places
+for insert
+to authenticated
+with check (true);
+
 alter table public.events
 add column if not exists place_id uuid references public.places(id) on delete set null;
 

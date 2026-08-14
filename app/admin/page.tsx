@@ -23,6 +23,7 @@ type AdminEventRow = {
   description: string | null;
   category: string | null;
   place_id: string | null;
+  location: string | null;
   event_date: string | null;
   start_time: string | null;
   price: string | null;
@@ -42,7 +43,13 @@ type CategoryRow = {
 type PlaceRow = {
   id: string;
   title: string | null;
+  description: string | null;
   address: string | null;
+  category: string | null;
+  image_url: string | null;
+  website: string | null;
+  phone: string | null;
+  working_hours: string | null;
 };
 
 type EventsApiResponse = {
@@ -65,6 +72,7 @@ type EventFormState = {
   description: string;
   category: string;
   place_id: string;
+  location: string;
   occurrences: EventOccurrence[];
   price: string;
   ticket_url: string;
@@ -78,6 +86,7 @@ const emptyForm: EventFormState = {
   description: "",
   category: "",
   place_id: "",
+  location: "",
   occurrences: [{ event_date: "", start_time: "" }],
   price: "",
   ticket_url: "",
@@ -90,6 +99,7 @@ function eventToForm(event: AdminEventRow): EventFormState {
     description: event.description ?? "",
     category: event.category ?? "",
     place_id: event.place_id ?? "",
+    location: event.location ?? "",
     occurrences: [
       {
         event_date: normalizeDateInput(event.event_date),
@@ -150,6 +160,10 @@ function normalizeCategoryName(value: string) {
   return value.trim().replace(/\s+/g, " ").toLowerCase();
 }
 
+function normalizeTextValue(value: string) {
+  return value.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
 function getUniqueSortedEventCategories(categories: CategoryRow[]) {
   const names = new Map<string, string>();
 
@@ -177,6 +191,28 @@ function getUniqueSortedEventCategories(categories: CategoryRow[]) {
 
   return Array.from(names.values()).sort((a, b) =>
     a.localeCompare(b, "ru", { sensitivity: "base" })
+  );
+}
+
+function getUniqueSortedPlaces(places: PlaceRow[]) {
+  const uniquePlaces = new Map<string, PlaceRow>();
+
+  for (const place of places) {
+    const title = place.title?.trim();
+
+    if (!title) {
+      continue;
+    }
+
+    const key = `${normalizeTextValue(title)}|${normalizeTextValue(place.address ?? "")}`;
+
+    if (!uniquePlaces.has(key)) {
+      uniquePlaces.set(key, { ...place, title });
+    }
+  }
+
+  return Array.from(uniquePlaces.values()).sort((a, b) =>
+    (a.title ?? "").localeCompare(b.title ?? "", "ru", { sensitivity: "base" })
   );
 }
 
@@ -285,6 +321,10 @@ function AdminPageContent() {
     return getUniqueSortedEventCategories(categories);
   }, [categories]);
 
+  const sortedPlaces = useMemo(() => {
+    return getUniqueSortedPlaces(places);
+  }, [places]);
+
   async function handleSignIn(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setAuthError("");
@@ -314,7 +354,10 @@ function AdminPageContent() {
     const [eventsResponse, categoriesResponse, placesResponse] = await Promise.all([
       fetch("/api/events", { cache: "no-store" }),
       fetch("/api/categories", { cache: "no-store" }),
-      supabase.from("places").select("id, title, address").order("title", { ascending: true })
+      supabase
+        .from("places")
+        .select("id, title, description, address, category, image_url, website, phone, working_hours")
+        .order("title", { ascending: true })
     ]);
 
     if (!eventsResponse.ok) {
@@ -405,6 +448,7 @@ function AdminPageContent() {
       description: form.description.trim() || null,
       category: form.category || null,
       place_id: form.place_id || null,
+      location: form.place_id ? null : form.location.trim() || null,
       price: form.price.trim() || null,
       ticket_url: form.ticket_url.trim() || null,
       image_url: form.image_url.trim() || null
@@ -557,6 +601,42 @@ function AdminPageContent() {
     console.log("[Admin] Category created:", nextName);
 
     return nextName;
+  }
+
+  async function createPlace(payload: Omit<PlaceRow, "id">) {
+    const nextTitle = payload.title?.trim().replace(/\s+/g, " ") ?? "";
+
+    if (!nextTitle) {
+      throw new Error("Введите название локации");
+    }
+
+    const insertResponse = await supabase
+      .from("places")
+      .insert({
+        title: nextTitle,
+        description: payload.description?.trim() || null,
+        address: payload.address?.trim() || null,
+        category: payload.category?.trim() || null,
+        image_url: payload.image_url?.trim() || null,
+        website: payload.website?.trim() || null,
+        phone: payload.phone?.trim() || null,
+        working_hours: payload.working_hours?.trim() || null
+      })
+      .select("*")
+      .single();
+
+    if (insertResponse.error) {
+      console.error("[Admin] Place creation error:", insertResponse.error);
+      throw new Error(insertResponse.error.message);
+    }
+
+    const createdPlace = insertResponse.data as PlaceRow;
+    setPlaces((current) => getUniqueSortedPlaces([...current, createdPlace]));
+    updateForm("place_id", createdPlace.id);
+    updateForm("location", "");
+    console.log("[Admin] Place created:", createdPlace.title);
+
+    return createdPlace;
   }
 
   async function handleDelete(event: AdminEventRow) {
@@ -713,7 +793,7 @@ function AdminPageContent() {
             mode={mode}
             form={form}
             categories={eventCategories}
-            places={places}
+            places={sortedPlaces}
             isSaving={isSaving}
             onCancel={closeForm}
             onSubmit={(event) => void handleSave(event)}
@@ -722,6 +802,7 @@ function AdminPageContent() {
             onOccurrenceAdd={addOccurrence}
             onOccurrenceRemove={removeOccurrence}
             onCategoryCreate={(name) => createCategory(name)}
+            onPlaceCreate={(payload) => createPlace(payload)}
           />
         )}
       </div>
@@ -862,7 +943,8 @@ function EventForm({
   onOccurrenceChange,
   onOccurrenceAdd,
   onOccurrenceRemove,
-  onCategoryCreate
+  onCategoryCreate,
+  onPlaceCreate
 }: {
   mode: ScreenMode;
   form: EventFormState;
@@ -879,6 +961,7 @@ function EventForm({
   onOccurrenceAdd: () => void;
   onOccurrenceRemove: (index: number) => void;
   onCategoryCreate: (name: string) => Promise<string>;
+  onPlaceCreate: (payload: Omit<PlaceRow, "id">) => Promise<PlaceRow>;
 }) {
   const visibleCategories =
     form.category && !categories.includes(form.category)
@@ -935,19 +1018,20 @@ function EventForm({
 
         <div className="grid gap-5 md:grid-cols-2">
           <AdminField label="Локация">
-            <select
-              className="admin-input"
-              value={form.place_id}
-              onChange={(event) => onChange("place_id", event.target.value)}
-            >
-              <option value="">Без привязки к локации</option>
-              {places.map((place) => (
-                <option key={place.id} value={place.id}>
-                  {place.title ?? "Без названия"}
-                  {place.address ? `, ${place.address}` : ""}
-                </option>
-              ))}
-            </select>
+            <PlaceSearchSelect
+              places={places}
+              selectedPlaceId={form.place_id}
+              customLocation={form.location}
+              onPlaceChange={(place) => {
+                onChange("place_id", place.id);
+                onChange("location", "");
+              }}
+              onCustomLocation={(location) => {
+                onChange("place_id", "");
+                onChange("location", location);
+              }}
+              onCreate={onPlaceCreate}
+            />
           </AdminField>
 
           <AdminField label="Цена">
@@ -1059,6 +1143,425 @@ function EventForm({
         </div>
       </form>
     </section>
+  );
+}
+
+function formatPlaceTitle(place: PlaceRow) {
+  return place.title?.trim() || "Без названия";
+}
+
+function formatPlaceSubtitle(place: PlaceRow) {
+  return place.address?.trim() || "Адрес не указан";
+}
+
+function PlaceSearchSelect({
+  places,
+  selectedPlaceId,
+  customLocation,
+  onPlaceChange,
+  onCustomLocation,
+  onCreate
+}: {
+  places: PlaceRow[];
+  selectedPlaceId: string;
+  customLocation: string;
+  onPlaceChange: (place: PlaceRow) => void;
+  onCustomLocation: (location: string) => void;
+  onCreate: (payload: Omit<PlaceRow, "id">) => Promise<PlaceRow>;
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [isCustomOpen, setIsCustomOpen] = useState(false);
+  const [customName, setCustomName] = useState("");
+  const [customError, setCustomError] = useState("");
+  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [createError, setCreateError] = useState("");
+  const [isCreating, setIsCreating] = useState(false);
+  const [newPlace, setNewPlace] = useState<Omit<PlaceRow, "id">>({
+    title: "",
+    description: "",
+    address: "",
+    category: "",
+    image_url: "",
+    website: "",
+    phone: "",
+    working_hours: ""
+  });
+
+  const selectedPlace = places.find((place) => place.id === selectedPlaceId);
+
+  const filteredPlaces = useMemo(() => {
+    const normalizedQuery = normalizeTextValue(query);
+
+    if (!normalizedQuery) {
+      return places;
+    }
+
+    return places.filter((place) => {
+      const searchableValue = `${place.title ?? ""} ${place.address ?? ""}`;
+      return normalizeTextValue(searchableValue).includes(normalizedQuery);
+    });
+  }, [places, query]);
+
+  function openCustomLocationModal() {
+    setCustomName(query || customLocation || "");
+    setCustomError("");
+    setIsCustomOpen(true);
+  }
+
+  function openCreatePlaceModal() {
+    setNewPlace({
+      title: query,
+      description: "",
+      address: "",
+      category: "",
+      image_url: "",
+      website: "",
+      phone: "",
+      working_hours: ""
+    });
+    setCreateError("");
+    setIsCreateOpen(true);
+  }
+
+  function handleCustomLocation(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const nextName = customName.trim().replace(/\s+/g, " ");
+
+    if (!nextName) {
+      setCustomError("Введите название локации");
+      return;
+    }
+
+    onCustomLocation(nextName);
+    setQuery("");
+    setIsOpen(false);
+    setIsCustomOpen(false);
+  }
+
+  async function handleCreatePlace(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setCreateError("");
+    setIsCreating(true);
+
+    try {
+      const createdPlace = await onCreate(newPlace);
+      onPlaceChange(createdPlace);
+      setQuery("");
+      setIsOpen(false);
+      setIsCreateOpen(false);
+      setNewPlace({
+        title: "",
+        description: "",
+        address: "",
+        category: "",
+        image_url: "",
+        website: "",
+        phone: "",
+        working_hours: ""
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Не удалось создать локацию";
+      setCreateError(message);
+    } finally {
+      setIsCreating(false);
+    }
+  }
+
+  return (
+    <div className="relative">
+      <button
+        className="admin-input flex items-center justify-between text-left"
+        onClick={() => setIsOpen((current) => !current)}
+        type="button"
+      >
+        <span className="min-w-0">
+          {selectedPlace ? (
+            <span className="block">
+              <span className="block truncate text-ink">{formatPlaceTitle(selectedPlace)}</span>
+              <span className="mt-0.5 block truncate text-xs font-medium text-graphite/45">
+                {formatPlaceSubtitle(selectedPlace)}
+              </span>
+            </span>
+          ) : customLocation ? (
+            <span className="block">
+              <span className="block truncate text-ink">{customLocation}</span>
+              <span className="mt-0.5 block truncate text-xs font-medium text-graphite/45">
+                Своё название для этого мероприятия
+              </span>
+            </span>
+          ) : (
+            <span className="text-graphite/40">Выберите локацию</span>
+          )}
+        </span>
+        <ChevronDown
+          className={`ml-3 h-4 w-4 shrink-0 text-graphite/45 transition ${
+            isOpen ? "rotate-180" : ""
+          }`}
+        />
+      </button>
+
+      {isOpen ? (
+        <div className="absolute left-0 right-0 top-[calc(100%+8px)] z-30 overflow-hidden rounded-3xl border border-[#eaded7] bg-white shadow-soft">
+          <div className="border-b border-[#eaded7] p-3">
+            <label className="flex items-center gap-2 rounded-2xl bg-[#fbf8f4] px-3 py-2">
+              <Search className="h-4 w-4 text-coral" />
+              <input
+                className="w-full bg-transparent text-sm text-ink outline-none placeholder:text-graphite/40"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Поиск локации"
+              />
+            </label>
+          </div>
+
+          <div className="max-h-64 overflow-y-auto p-2">
+            {filteredPlaces.length ? (
+              filteredPlaces.map((place) => (
+                <button
+                  className={`flex w-full items-center justify-between gap-3 rounded-2xl px-3 py-2.5 text-left transition hover:bg-[#fbf8f4] ${
+                    selectedPlaceId === place.id ? "bg-[#f8ebe6] text-coral" : "text-ink"
+                  }`}
+                  key={place.id}
+                  onClick={() => {
+                    onPlaceChange(place);
+                    setQuery("");
+                    setIsOpen(false);
+                  }}
+                  type="button"
+                >
+                  <span className="min-w-0">
+                    <span className="block truncate text-sm font-black">
+                      {formatPlaceTitle(place)}
+                    </span>
+                    <span className="mt-0.5 block truncate text-xs font-medium text-graphite/45">
+                      {formatPlaceSubtitle(place)}
+                    </span>
+                  </span>
+                  {selectedPlaceId === place.id ? (
+                    <CheckCircle2 className="h-4 w-4 shrink-0" />
+                  ) : null}
+                </button>
+              ))
+            ) : (
+              <div className="px-3 py-5 text-center text-sm text-graphite/55">
+                Локация не найдена
+              </div>
+            )}
+          </div>
+
+          <div className="grid gap-1 border-t border-[#eaded7] p-2">
+            <button
+              className="flex w-full items-center gap-2 rounded-2xl px-3 py-3 text-sm font-black text-ink transition hover:bg-[#fbf8f4]"
+              onClick={openCustomLocationModal}
+              type="button"
+            >
+              <Edit3 className="h-4 w-4 text-coral" />
+              Использовать своё название
+            </button>
+            <button
+              className="flex w-full items-center gap-2 rounded-2xl px-3 py-3 text-sm font-black text-coral transition hover:bg-[#fbf8f4]"
+              onClick={openCreatePlaceModal}
+              type="button"
+            >
+              <Plus className="h-4 w-4" />
+              Создать новую локацию
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {isCustomOpen ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/25 px-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-[28px] border border-white/70 bg-white p-6 shadow-soft">
+            <div className="mb-5 flex items-start justify-between gap-4">
+              <div>
+                <h3 className="text-xl font-black text-ink">
+                  Использовать своё название
+                </h3>
+                <p className="mt-1 text-sm text-graphite/55">
+                  Название сохранится только в этом мероприятии.
+                </p>
+              </div>
+              <button
+                className="admin-icon-button"
+                onClick={() => setIsCustomOpen(false)}
+                type="button"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form className="space-y-4" onSubmit={handleCustomLocation}>
+              <AdminField label="Название локации">
+                <input
+                  className="admin-input"
+                  value={customName}
+                  onChange={(event) => setCustomName(event.target.value)}
+                  placeholder="Например, Дом печати"
+                  required
+                />
+              </AdminField>
+
+              {customError ? <AdminAlert tone="error">{customError}</AdminAlert> : null}
+
+              <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+                <button
+                  className="admin-secondary-button"
+                  onClick={() => setIsCustomOpen(false)}
+                  type="button"
+                >
+                  Отмена
+                </button>
+                <button className="admin-primary-button" type="submit">
+                  Выбрать название
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      ) : null}
+
+      {isCreateOpen ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-ink/25 px-4 py-8 backdrop-blur-sm">
+          <div className="w-full max-w-2xl rounded-[28px] border border-white/70 bg-white p-6 shadow-soft">
+            <div className="mb-5 flex items-start justify-between gap-4">
+              <div>
+                <h3 className="text-xl font-black text-ink">
+                  Новая локация
+                </h3>
+                <p className="mt-1 text-sm text-graphite/55">
+                  Локация сохранится в справочник и сразу выберется в форме.
+                </p>
+              </div>
+              <button
+                className="admin-icon-button"
+                onClick={() => setIsCreateOpen(false)}
+                type="button"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form className="grid gap-4" onSubmit={(event) => void handleCreatePlace(event)}>
+              <div className="grid gap-4 md:grid-cols-2">
+                <AdminField label="Название локации">
+                  <input
+                    className="admin-input"
+                    value={newPlace.title ?? ""}
+                    onChange={(event) =>
+                      setNewPlace((current) => ({ ...current, title: event.target.value }))
+                    }
+                    placeholder="Например, Ремезов"
+                    required
+                  />
+                </AdminField>
+                <AdminField label="Категория">
+                  <input
+                    className="admin-input"
+                    value={newPlace.category ?? ""}
+                    onChange={(event) =>
+                      setNewPlace((current) => ({ ...current, category: event.target.value }))
+                    }
+                    placeholder="Например, Рестораны"
+                  />
+                </AdminField>
+              </div>
+
+              <AdminField label="Адрес">
+                <input
+                  className="admin-input"
+                  value={newPlace.address ?? ""}
+                  onChange={(event) =>
+                    setNewPlace((current) => ({ ...current, address: event.target.value }))
+                  }
+                  placeholder="ул. Грибоедова, 6"
+                />
+              </AdminField>
+
+              <AdminField label="Описание">
+                <textarea
+                  className="admin-input min-h-28 resize-y"
+                  value={newPlace.description ?? ""}
+                  onChange={(event) =>
+                    setNewPlace((current) => ({ ...current, description: event.target.value }))
+                  }
+                  placeholder="Коротко о локации"
+                />
+              </AdminField>
+
+              <div className="grid gap-4 md:grid-cols-2">
+                <AdminField label="Изображение">
+                  <input
+                    className="admin-input"
+                    type="url"
+                    value={newPlace.image_url ?? ""}
+                    onChange={(event) =>
+                      setNewPlace((current) => ({ ...current, image_url: event.target.value }))
+                    }
+                    placeholder="https://..."
+                  />
+                </AdminField>
+                <AdminField label="Сайт">
+                  <input
+                    className="admin-input"
+                    type="url"
+                    value={newPlace.website ?? ""}
+                    onChange={(event) =>
+                      setNewPlace((current) => ({ ...current, website: event.target.value }))
+                    }
+                    placeholder="https://..."
+                  />
+                </AdminField>
+              </div>
+
+              <div className="grid gap-4 md:grid-cols-2">
+                <AdminField label="Телефон">
+                  <input
+                    className="admin-input"
+                    value={newPlace.phone ?? ""}
+                    onChange={(event) =>
+                      setNewPlace((current) => ({ ...current, phone: event.target.value }))
+                    }
+                    placeholder="+7..."
+                  />
+                </AdminField>
+                <AdminField label="Часы работы">
+                  <input
+                    className="admin-input"
+                    value={newPlace.working_hours ?? ""}
+                    onChange={(event) =>
+                      setNewPlace((current) => ({ ...current, working_hours: event.target.value }))
+                    }
+                    placeholder="ежедневно 10:00-22:00"
+                  />
+                </AdminField>
+              </div>
+
+              {createError ? <AdminAlert tone="error">{createError}</AdminAlert> : null}
+
+              <div className="flex flex-col-reverse gap-3 border-t border-[#eaded7] pt-5 sm:flex-row sm:justify-end">
+                <button
+                  className="admin-secondary-button"
+                  onClick={() => setIsCreateOpen(false)}
+                  type="button"
+                >
+                  Отмена
+                </button>
+                <button className="admin-primary-button" disabled={isCreating} type="submit">
+                  {isCreating ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Plus className="h-4 w-4" />
+                  )}
+                  Создать локацию
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      ) : null}
+    </div>
   );
 }
 

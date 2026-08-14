@@ -66,3 +66,12 @@ on public.places
 for select
 to authenticated
 using (true);
+
+drop policy if exists "Authenticated admins can create places"
+on public.places;
+
+create policy "Authenticated admins can create places"
+on public.places
+for insert
+to authenticated
+with check (true);
