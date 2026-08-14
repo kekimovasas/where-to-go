@@ -1224,8 +1224,7 @@ function PlaceSearchSelect({
     setIsCreateOpen(true);
   }
 
-  function handleCustomLocation(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  function handleCustomLocation() {
     const nextName = customName.trim().replace(/\s+/g, " ");
 
     if (!nextName) {
@@ -1239,8 +1238,7 @@ function PlaceSearchSelect({
     setIsCustomOpen(false);
   }
 
-  async function handleCreatePlace(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function handleCreatePlace() {
     setCreateError("");
     setIsCreating(true);
 
@@ -1392,12 +1390,18 @@ function PlaceSearchSelect({
               </button>
             </div>
 
-            <form className="space-y-4" onSubmit={handleCustomLocation}>
+            <div className="space-y-4">
               <AdminField label="Название локации">
                 <input
                   className="admin-input"
                   value={customName}
                   onChange={(event) => setCustomName(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      handleCustomLocation();
+                    }
+                  }}
                   placeholder="Например, Дом печати"
                   required
                 />
@@ -1413,11 +1417,15 @@ function PlaceSearchSelect({
                 >
                   Отмена
                 </button>
-                <button className="admin-primary-button" type="submit">
+                <button
+                  className="admin-primary-button"
+                  onClick={handleCustomLocation}
+                  type="button"
+                >
                   Выбрать название
                 </button>
               </div>
-            </form>
+            </div>
           </div>
         </div>
       ) : null}
@@ -1443,7 +1451,7 @@ function PlaceSearchSelect({
               </button>
             </div>
 
-            <form className="grid gap-4" onSubmit={(event) => void handleCreatePlace(event)}>
+            <div className="grid gap-4">
               <div className="grid gap-4 md:grid-cols-2">
                 <AdminField label="Название локации">
                   <input
@@ -1452,6 +1460,11 @@ function PlaceSearchSelect({
                     onChange={(event) =>
                       setNewPlace((current) => ({ ...current, title: event.target.value }))
                     }
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                      }
+                    }}
                     placeholder="Например, Ремезов"
                     required
                   />
@@ -1548,7 +1561,12 @@ function PlaceSearchSelect({
                 >
                   Отмена
                 </button>
-                <button className="admin-primary-button" disabled={isCreating} type="submit">
+                <button
+                  className="admin-primary-button"
+                  disabled={isCreating}
+                  onClick={() => void handleCreatePlace()}
+                  type="button"
+                >
                   {isCreating ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
                   ) : (
@@ -1557,7 +1575,7 @@ function PlaceSearchSelect({
                   Создать локацию
                 </button>
               </div>
-            </form>
+            </div>
           </div>
         </div>
       ) : null}
