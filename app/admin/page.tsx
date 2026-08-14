@@ -44,6 +44,11 @@ type PlaceRow = {
   address: string | null;
 };
 
+type EventsApiResponse = {
+  data?: AdminEventRow[];
+  error?: string;
+};
+
 type EventOccurrence = {
   event_date: string;
   start_time: string;
@@ -272,18 +277,29 @@ function AdminPageContent() {
     setDataError("");
 
     const [eventsResponse, categoriesResponse, placesResponse] = await Promise.all([
-      supabase
-        .from("events")
-        .select("*")
-        .order("event_date", { ascending: true }),
+      fetch("/api/events", { cache: "no-store" }),
       supabase.from("categories").select("*").order("sort_order", { ascending: true }),
       supabase.from("places").select("id, title, address").order("title", { ascending: true })
     ]);
 
-    if (eventsResponse.error) {
-      setDataError(eventsResponse.error.message);
+    if (!eventsResponse.ok) {
+      const errorText = await eventsResponse.text();
+      console.error("[Admin] Events request failed:", {
+        status: eventsResponse.status,
+        body: errorText
+      });
+      setDataError(errorText || "Не удалось загрузить мероприятия");
     } else {
-      setEvents((eventsResponse.data ?? []) as AdminEventRow[]);
+      const eventsPayload = (await eventsResponse.json()) as EventsApiResponse;
+
+      if (eventsPayload.error) {
+        console.error("[Admin] Events query error:", eventsPayload.error);
+        setDataError(eventsPayload.error);
+      } else {
+        const nextEvents = eventsPayload.data ?? [];
+        console.log("[Admin] Events loaded:", nextEvents.length);
+        setEvents(nextEvents);
+      }
     }
 
     if (!categoriesResponse.error) {
