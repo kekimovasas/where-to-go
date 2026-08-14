@@ -37,6 +37,93 @@ button {
   -webkit-tap-highlight-color: transparent;
 }
 
+.admin-input {
+  min-height: 48px;
+  width: 100%;
+  border-radius: 18px;
+  border: 1px solid #eaded7;
+  background: #fbf8f4;
+  padding: 12px 14px;
+  color: #171412;
+  outline: none;
+  transition:
+    border-color 160ms ease,
+    box-shadow 160ms ease,
+    background 160ms ease;
+}
+
+.admin-input::placeholder {
+  color: rgba(47, 43, 40, 0.38);
+}
+
+.admin-input:focus {
+  border-color: #e76f59;
+  background: #ffffff;
+  box-shadow: 0 0 0 4px rgba(231, 111, 89, 0.12);
+}
+
+.admin-primary-button,
+.admin-secondary-button,
+.admin-ghost-button,
+.admin-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 999px;
+  font-weight: 800;
+  transition:
+    transform 160ms ease,
+    border-color 160ms ease,
+    background 160ms ease,
+    color 160ms ease;
+}
+
+.admin-primary-button {
+  min-height: 46px;
+  border: 1px solid #e76f59;
+  background: #e76f59;
+  padding: 0 20px;
+  color: white;
+}
+
+.admin-primary-button:hover,
+.admin-secondary-button:hover,
+.admin-ghost-button:hover,
+.admin-icon-button:hover {
+  transform: translateY(-1px);
+}
+
+.admin-primary-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+  transform: none;
+}
+
+.admin-secondary-button {
+  min-height: 44px;
+  border: 1px solid #eaded7;
+  background: #fbf8f4;
+  padding: 0 18px;
+  color: #171412;
+}
+
+.admin-ghost-button {
+  min-height: 44px;
+  border: 1px solid rgba(234, 222, 215, 0.9);
+  background: rgba(255, 255, 255, 0.62);
+  padding: 0 16px;
+  color: rgba(47, 43, 40, 0.76);
+}
+
+.admin-icon-button {
+  height: 40px;
+  width: 40px;
+  border: 1px solid #eaded7;
+  background: #fbf8f4;
+  color: #171412;
+}
+
 .mini-scroll {
   scrollbar-width: none;
 }

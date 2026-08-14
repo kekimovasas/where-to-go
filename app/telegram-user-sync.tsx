@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { usePathname } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 
 type TelegramUser = {
@@ -409,7 +410,13 @@ function runUserSync() {
 }
 
 export function TelegramUserSync() {
+  const pathname = usePathname();
+
   useEffect(() => {
+    if (pathname?.startsWith("/admin")) {
+      return;
+    }
+
     void runUserSync();
 
     function handleVisibilityChange() {
@@ -438,7 +445,7 @@ export function TelegramUserSync() {
       window.removeEventListener("focus", handleWindowFocus);
       window.removeEventListener("pageshow", handlePageShow);
     };
-  }, []);
+  }, [pathname]);
 
   return null;
 }
