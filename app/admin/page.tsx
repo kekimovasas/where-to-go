@@ -3,6 +3,7 @@
 import {
   CalendarDays,
   CheckCircle2,
+  ChevronDown,
   Edit3,
   Loader2,
   LogOut,
@@ -46,6 +47,11 @@ type PlaceRow = {
 
 type EventsApiResponse = {
   data?: AdminEventRow[];
+  error?: string;
+};
+
+type CategoriesApiResponse = {
+  data?: CategoryRow[];
   error?: string;
 };
 
@@ -138,6 +144,40 @@ function formatEventDateTime(event: AdminEventRow) {
   }
 
   return `${date}, ${event.start_time.slice(0, 5)}`;
+}
+
+function normalizeCategoryName(value: string) {
+  return value.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+function getUniqueSortedEventCategories(categories: CategoryRow[]) {
+  const names = new Map<string, string>();
+
+  for (const category of categories) {
+    if (category.is_active === false) {
+      continue;
+    }
+
+    if (category.type && category.type !== "event") {
+      continue;
+    }
+
+    const name = category.name?.trim();
+
+    if (!name) {
+      continue;
+    }
+
+    const key = normalizeCategoryName(name);
+
+    if (!names.has(key)) {
+      names.set(key, name);
+    }
+  }
+
+  return Array.from(names.values()).sort((a, b) =>
+    a.localeCompare(b, "ru", { sensitivity: "base" })
+  );
 }
 
 export default function AdminPage() {
@@ -242,12 +282,7 @@ function AdminPageContent() {
   }, [events, search]);
 
   const eventCategories = useMemo(() => {
-    return categories
-      .filter((category) => category.is_active !== false)
-      .filter((category) => !category.type || category.type === "event")
-      .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
-      .map((category) => category.name)
-      .filter((name): name is string => Boolean(name));
+    return getUniqueSortedEventCategories(categories);
   }, [categories]);
 
   async function handleSignIn(event: React.FormEvent<HTMLFormElement>) {
@@ -278,7 +313,7 @@ function AdminPageContent() {
 
     const [eventsResponse, categoriesResponse, placesResponse] = await Promise.all([
       fetch("/api/events", { cache: "no-store" }),
-      supabase.from("categories").select("*").order("sort_order", { ascending: true }),
+      fetch("/api/categories", { cache: "no-store" }),
       supabase.from("places").select("id, title, address").order("title", { ascending: true })
     ]);
 
@@ -302,8 +337,25 @@ function AdminPageContent() {
       }
     }
 
-    if (!categoriesResponse.error) {
-      setCategories((categoriesResponse.data ?? []) as CategoryRow[]);
+    if (!categoriesResponse.ok) {
+      const errorText = await categoriesResponse.text();
+      console.error("[Admin] Categories request failed:", {
+        status: categoriesResponse.status,
+        body: errorText
+      });
+    } else {
+      const categoriesPayload = (await categoriesResponse.json()) as CategoriesApiResponse;
+
+      if (categoriesPayload.error) {
+        console.error("[Admin] Categories query error:", categoriesPayload.error);
+      } else {
+        const nextCategories = categoriesPayload.data ?? [];
+        console.log(
+          "[Admin] Categories loaded:",
+          getUniqueSortedEventCategories(nextCategories).length
+        );
+        setCategories(nextCategories);
+      }
     }
 
     if (!placesResponse.error) {
@@ -468,6 +520,45 @@ function AdminPageContent() {
     });
   }
 
+  async function createCategory(name: string) {
+    const nextName = name.trim().replace(/\s+/g, " ");
+
+    if (!nextName) {
+      throw new Error("Введите название категории");
+    }
+
+    const existingName = eventCategories.find(
+      (category) => normalizeCategoryName(category) === normalizeCategoryName(nextName)
+    );
+
+    if (existingName) {
+      updateForm("category", existingName);
+      return existingName;
+    }
+
+    const insertResponse = await supabase
+      .from("categories")
+      .insert({
+        name: nextName,
+        type: "event",
+        is_active: true
+      })
+      .select("*")
+      .single();
+
+    if (insertResponse.error) {
+      console.error("[Admin] Category creation error:", insertResponse.error);
+      throw new Error(insertResponse.error.message);
+    }
+
+    const createdCategory = insertResponse.data as CategoryRow;
+    setCategories((current) => [...current, createdCategory]);
+    updateForm("category", nextName);
+    console.log("[Admin] Category created:", nextName);
+
+    return nextName;
+  }
+
   async function handleDelete(event: AdminEventRow) {
     const confirmed = window.confirm(
       `Удалить мероприятие «${event.title ?? "Без названия"}»?`
@@ -630,6 +721,7 @@ function AdminPageContent() {
             onOccurrenceChange={updateOccurrence}
             onOccurrenceAdd={addOccurrence}
             onOccurrenceRemove={removeOccurrence}
+            onCategoryCreate={(name) => createCategory(name)}
           />
         )}
       </div>
@@ -769,7 +861,8 @@ function EventForm({
   onChange,
   onOccurrenceChange,
   onOccurrenceAdd,
-  onOccurrenceRemove
+  onOccurrenceRemove,
+  onCategoryCreate
 }: {
   mode: ScreenMode;
   form: EventFormState;
@@ -785,6 +878,7 @@ function EventForm({
   onOccurrenceChange: (index: number, value: EventOccurrence) => void;
   onOccurrenceAdd: () => void;
   onOccurrenceRemove: (index: number) => void;
+  onCategoryCreate: (name: string) => Promise<string>;
 }) {
   const visibleCategories =
     form.category && !categories.includes(form.category)
@@ -821,18 +915,12 @@ function EventForm({
           </AdminField>
 
           <AdminField label="Категория">
-            <select
-              className="admin-input"
+            <CategorySearchSelect
+              categories={visibleCategories}
               value={form.category}
-              onChange={(event) => onChange("category", event.target.value)}
-            >
-              <option value="">Выберите категорию</option>
-              {visibleCategories.map((category) => (
-                <option key={category} value={category}>
-                  {category}
-                </option>
-              ))}
-            </select>
+              onChange={(category) => onChange("category", category)}
+              onCreate={onCategoryCreate}
+            />
           </AdminField>
         </div>
 
@@ -971,5 +1059,192 @@ function EventForm({
         </div>
       </form>
     </section>
+  );
+}
+
+function CategorySearchSelect({
+  categories,
+  value,
+  onChange,
+  onCreate
+}: {
+  categories: string[];
+  value: string;
+  onChange: (value: string) => void;
+  onCreate: (name: string) => Promise<string>;
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState("");
+  const [createError, setCreateError] = useState("");
+  const [isCreating, setIsCreating] = useState(false);
+
+  const filteredCategories = useMemo(() => {
+    const normalizedQuery = normalizeCategoryName(query);
+
+    if (!normalizedQuery) {
+      return categories;
+    }
+
+    return categories.filter((category) =>
+      normalizeCategoryName(category).includes(normalizedQuery)
+    );
+  }, [categories, query]);
+
+  async function handleCreateCategory(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setCreateError("");
+    setIsCreating(true);
+
+    try {
+      const createdName = await onCreate(newCategoryName);
+      setNewCategoryName("");
+      setQuery("");
+      setIsOpen(false);
+      setIsCreateOpen(false);
+      onChange(createdName);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Не удалось создать категорию";
+      setCreateError(message);
+    } finally {
+      setIsCreating(false);
+    }
+  }
+
+  return (
+    <div className="relative">
+      <button
+        className="admin-input flex items-center justify-between text-left"
+        onClick={() => setIsOpen((current) => !current)}
+        type="button"
+      >
+        <span className={value ? "text-ink" : "text-graphite/40"}>
+          {value || "Выберите категорию"}
+        </span>
+        <ChevronDown
+          className={`h-4 w-4 text-graphite/45 transition ${
+            isOpen ? "rotate-180" : ""
+          }`}
+        />
+      </button>
+
+      {isOpen ? (
+        <div className="absolute left-0 right-0 top-[calc(100%+8px)] z-30 overflow-hidden rounded-3xl border border-[#eaded7] bg-white shadow-soft">
+          <div className="border-b border-[#eaded7] p-3">
+            <label className="flex items-center gap-2 rounded-2xl bg-[#fbf8f4] px-3 py-2">
+              <Search className="h-4 w-4 text-coral" />
+              <input
+                className="w-full bg-transparent text-sm text-ink outline-none placeholder:text-graphite/40"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Поиск категории"
+              />
+            </label>
+          </div>
+
+          <div className="max-h-60 overflow-y-auto p-2">
+            {filteredCategories.length ? (
+              filteredCategories.map((category) => (
+                <button
+                  className={`flex w-full items-center justify-between rounded-2xl px-3 py-2.5 text-left text-sm font-bold transition hover:bg-[#fbf8f4] ${
+                    value === category ? "bg-[#f8ebe6] text-coral" : "text-ink"
+                  }`}
+                  key={category}
+                  onClick={() => {
+                    onChange(category);
+                    setQuery("");
+                    setIsOpen(false);
+                  }}
+                  type="button"
+                >
+                  {category}
+                  {value === category ? <CheckCircle2 className="h-4 w-4" /> : null}
+                </button>
+              ))
+            ) : (
+              <div className="px-3 py-5 text-center text-sm text-graphite/55">
+                Категория не найдена
+              </div>
+            )}
+          </div>
+
+          <div className="border-t border-[#eaded7] p-2">
+            <button
+              className="flex w-full items-center gap-2 rounded-2xl px-3 py-3 text-sm font-black text-coral transition hover:bg-[#fbf8f4]"
+              onClick={() => {
+                setNewCategoryName(query);
+                setCreateError("");
+                setIsCreateOpen(true);
+              }}
+              type="button"
+            >
+              <Plus className="h-4 w-4" />
+              Добавить новую категорию
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {isCreateOpen ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/25 px-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-[28px] border border-white/70 bg-white p-6 shadow-soft">
+            <div className="mb-5 flex items-start justify-between gap-4">
+              <div>
+                <h3 className="text-xl font-black text-ink">
+                  Новая категория
+                </h3>
+                <p className="mt-1 text-sm text-graphite/55">
+                  Категория сразу сохранится и выберется в форме.
+                </p>
+              </div>
+              <button
+                className="admin-icon-button"
+                onClick={() => setIsCreateOpen(false)}
+                type="button"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form className="space-y-4" onSubmit={(event) => void handleCreateCategory(event)}>
+              <AdminField label="Название категории">
+                <input
+                  className="admin-input"
+                  value={newCategoryName}
+                  onChange={(event) => setNewCategoryName(event.target.value)}
+                  placeholder="Например, Концерты и шоу"
+                  required
+                />
+              </AdminField>
+
+              {createError ? <AdminAlert tone="error">{createError}</AdminAlert> : null}
+
+              <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+                <button
+                  className="admin-secondary-button"
+                  onClick={() => setIsCreateOpen(false)}
+                  type="button"
+                >
+                  Отмена
+                </button>
+                <button
+                  className="admin-primary-button"
+                  disabled={isCreating}
+                  type="submit"
+                >
+                  {isCreating ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Plus className="h-4 w-4" />
+                  )}
+                  Создать категорию
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      ) : null}
+    </div>
   );
 }

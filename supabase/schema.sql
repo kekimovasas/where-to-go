@@ -26,6 +26,13 @@ for select
 to authenticated
 using (true);
 
+drop policy if exists "Authenticated admins can create categories" on public.categories;
+create policy "Authenticated admins can create categories"
+on public.categories
+for insert
+to authenticated
+with check (true);
+
 create table if not exists public.places (
   id uuid primary key default gen_random_uuid(),
   title text not null,

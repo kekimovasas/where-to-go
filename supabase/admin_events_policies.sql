@@ -49,6 +49,15 @@ for select
 to authenticated
 using (true);
 
+drop policy if exists "Authenticated admins can create categories"
+on public.categories;
+
+create policy "Authenticated admins can create categories"
+on public.categories
+for insert
+to authenticated
+with check (true);
+
 drop policy if exists "Authenticated admins can read places"
 on public.places;
 
