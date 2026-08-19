@@ -25,9 +25,8 @@ type AdminEventRow = {
   place_id: string | null;
   location: string | null;
   event_date: string | null;
-  start_time: string | null;
   price: string | null;
-  ticket_url: string | null;
+  more_url: string | null;
   image_url: string | null;
   created_at?: string | null;
 };
@@ -75,7 +74,7 @@ type EventFormState = {
   location: string;
   occurrences: EventOccurrence[];
   price: string;
-  ticket_url: string;
+  more_url: string;
   image_url: string;
 };
 
@@ -89,7 +88,7 @@ const emptyForm: EventFormState = {
   location: "",
   occurrences: [{ event_date: "", start_time: "" }],
   price: "",
-  ticket_url: "",
+  more_url: "",
   image_url: ""
 };
 
@@ -103,11 +102,11 @@ function eventToForm(event: AdminEventRow): EventFormState {
     occurrences: [
       {
         event_date: normalizeDateInput(event.event_date),
-        start_time: normalizeTimeInput(event.start_time)
+        start_time: normalizeTimeFromDateTime(event.event_date)
       }
     ],
     price: event.price ?? "",
-    ticket_url: event.ticket_url ?? "",
+    more_url: event.more_url ?? "",
     image_url: event.image_url ?? ""
   };
 }
@@ -126,6 +125,39 @@ function normalizeTimeInput(value: string | null) {
   }
 
   return value.slice(0, 5);
+}
+
+function normalizeTimeFromDateTime(value: string | null) {
+  if (!value) {
+    return "";
+  }
+
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    const timeMatch = value.match(/T(\d{2}:\d{2})/);
+    return timeMatch?.[1] ?? "";
+  }
+
+  const hours = String(date.getHours()).padStart(2, "0");
+  const minutes = String(date.getMinutes()).padStart(2, "0");
+
+  return `${hours}:${minutes}`;
+}
+
+function buildEventDateTime(occurrence: EventOccurrence) {
+  if (!occurrence.event_date) {
+    return null;
+  }
+
+  const time = occurrence.start_time || "00:00";
+  const date = new Date(`${occurrence.event_date}T${time}:00`);
+
+  if (Number.isNaN(date.getTime())) {
+    return occurrence.event_date;
+  }
+
+  return date.toISOString();
 }
 
 function formatDate(value: string | null) {
@@ -148,12 +180,13 @@ function formatDate(value: string | null) {
 
 function formatEventDateTime(event: AdminEventRow) {
   const date = formatDate(event.event_date);
+  const time = normalizeTimeFromDateTime(event.event_date);
 
-  if (!event.start_time) {
+  if (!time) {
     return date;
   }
 
-  return `${date}, ${event.start_time.slice(0, 5)}`;
+  return `${date}, ${time}`;
 }
 
 function normalizeCategoryName(value: string) {
@@ -450,7 +483,7 @@ function AdminPageContent() {
       place_id: form.place_id || null,
       location: form.place_id ? null : form.location.trim() || null,
       price: form.price.trim() || null,
-      ticket_url: form.ticket_url.trim() || null,
+      more_url: form.more_url.trim() || null,
       image_url: form.image_url.trim() || null
     };
 
@@ -458,8 +491,7 @@ function AdminPageContent() {
       ? form.occurrences
       : emptyForm.occurrences
     ).map((occurrence) => ({
-      event_date: occurrence.event_date || null,
-      start_time: occurrence.start_time || null
+      event_date: buildEventDateTime(occurrence)
     }));
 
     if (mode === "edit" && editingEvent) {
@@ -468,8 +500,7 @@ function AdminPageContent() {
         .from("events")
         .update({
           ...basePayload,
-          event_date: firstOccurrence?.event_date ?? null,
-          start_time: firstOccurrence?.start_time ?? null
+          event_date: firstOccurrence?.event_date ?? null
         })
         .eq("id", editingEvent.id)
         .select("*")
@@ -487,8 +518,7 @@ function AdminPageContent() {
           .insert(
             extraOccurrences.map((occurrence) => ({
               ...basePayload,
-              event_date: occurrence.event_date,
-              start_time: occurrence.start_time
+              event_date: occurrence.event_date
             }))
           )
           .select("*");
@@ -505,8 +535,7 @@ function AdminPageContent() {
         .insert(
           occurrences.map((occurrence) => ({
             ...basePayload,
-            event_date: occurrence.event_date,
-            start_time: occurrence.start_time
+            event_date: occurrence.event_date
           }))
         )
         .select("*");
@@ -1115,8 +1144,8 @@ function EventForm({
             <input
               className="admin-input"
               type="url"
-              value={form.ticket_url}
-              onChange={(event) => onChange("ticket_url", event.target.value)}
+              value={form.more_url}
+              onChange={(event) => onChange("more_url", event.target.value)}
               placeholder="https://..."
             />
           </AdminField>

@@ -1,8 +1,5 @@
 alter table public.events enable row level security;
 
-alter table public.events
-add column if not exists start_time time;
-
 drop policy if exists "Authenticated admins can read events"
 on public.events;
 
