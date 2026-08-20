@@ -106,6 +106,9 @@ type CategoryItem = {
   sortOrder: number;
 };
 
+const TELEGRAM_BOT_USERNAME =
+  process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME || "BOT_USERNAME";
+
 const dateFilters: DateFilter[] = [
   "Все даты",
   "Сегодня",
@@ -414,9 +417,25 @@ export default function HomePage() {
         }
       : selectedEvent;
 
+    const eventDeepLink = `https://t.me/${TELEGRAM_BOT_USERNAME}?startapp=event_${selectedEventView.id}`;
+    const eventShareText = [
+      `🎟️ ${selectedEventView.title}`,
+      "",
+      `🗓️ ${selectedEventView.date}, ${selectedEventView.time}`,
+      "",
+      "Открыть в «Поводе» — медиа о событиях и местах Тюмени:"
+    ].join("\n");
+
+    function openTelegramShareDialog() {
+      const shareUrl = new URL("https://t.me/share/url");
+      shareUrl.searchParams.set("url", eventDeepLink);
+      shareUrl.searchParams.set("text", eventShareText);
+      window.open(shareUrl.toString(), "_blank", "noopener,noreferrer");
+    }
+
     return (
       <PhoneShell>
-        <AppHeader onBack={() => setSelectedEvent(null)} action="share" />
+        <AppHeader onBack={() => setSelectedEvent(null)} action="none" />
         <main className="mini-scroll h-[calc(100svh-58px)] overflow-y-auto bg-white pb-8">
           <section className="relative h-[255px]">
             <EventImage event={selectedEventView} priority />
@@ -462,6 +481,14 @@ export default function HomePage() {
                 <ExternalLink size={15} />
               </button>
             </div>
+
+            <button
+              className="mt-3 flex h-11 w-full items-center justify-center rounded-lg border border-[#ec7891]/45 bg-white text-[13px] font-bold text-[#c65f75] shadow-[0_8px_20px_rgba(64,45,42,0.04)] transition active:scale-[0.99]"
+              onClick={openTelegramShareDialog}
+              type="button"
+            >
+              Поделиться
+            </button>
 
             <ContentBlock title="О событии">
               {selectedEventView.description}
@@ -1128,7 +1155,7 @@ function AppHeader({
   action = "close"
 }: {
   onBack?: () => void;
-  action?: "close" | "share";
+  action?: "close" | "share" | "none";
 }) {
   return (
     <header className="flex h-[58px] items-center justify-between border-b border-[#ecdeda] bg-[#fffaf4] px-4">
@@ -1142,12 +1169,16 @@ function AppHeader({
       <p className="text-[24px] font-black uppercase leading-none tracking-[0.005em] text-[#090909]">
         ПОВОД<span className="text-[#e2343d]">.</span>
       </p>
-      <button
-        aria-label={action === "share" ? "Поделиться" : "Закрыть"}
-        className="grid size-8 place-items-center text-[#171313]"
-      >
-        {action === "share" ? <Share2 size={18} /> : <X size={20} />}
-      </button>
+      {action === "none" ? (
+        <div className="size-8" aria-hidden="true" />
+      ) : (
+        <button
+          aria-label={action === "share" ? "Поделиться" : "Закрыть"}
+          className="grid size-8 place-items-center text-[#171313]"
+        >
+          {action === "share" ? <Share2 size={18} /> : <X size={20} />}
+        </button>
+      )}
     </header>
   );
 }
