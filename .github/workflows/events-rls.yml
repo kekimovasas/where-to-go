@@ -1,0 +1,91 @@
+name: Events RLS
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: local-test
+        ports:
+          - 5432/tcp
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGPASSWORD: local-test
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          create role anon;
+          create role authenticated;
+          create schema auth;
+          create function auth.jwt() returns jsonb language sql stable as $$
+            select nullif(current_setting('request.jwt.claims', true), '')::jsonb
+          $$;
+          create function auth.uid() returns uuid language sql stable as $$
+            select (auth.jwt()->>'sub')::uuid
+          $$;
+          create function auth.role() returns text language sql stable as $$ select auth.jwt()->>'role' $$;
+          grant usage on schema auth to anon, authenticated;
+          create table events (
+            id uuid primary key default gen_random_uuid(), created_at timestamptz not null default now(),
+            title text, description text, category text, location text, image_url text,
+            more_url text, event_date timestamptz, price text, place_id uuid default auth.uid()
+          );
+          alter table events enable row level security;
+          grant all privileges on events to anon, authenticated;
+          create policy "Public events are readable" on events for select to anon using (true);
+          create policy "Authenticated admins can read events" on events for select to authenticated using (auth.role() = 'authenticated');
+          create policy "Authenticated admins can create events" on events for insert to authenticated with check (auth.role() = 'authenticated');
+          create policy "Authenticated admins can update events" on events for update to authenticated using (auth.role() = 'authenticated') with check (auth.role() = 'authenticated');
+          create policy "Authenticated admins can delete events" on events for delete to authenticated using (auth.role() = 'authenticated');
+          create policy "Event insert" on events for insert with check (true);
+          create policy "Event update" on events for update using (true) with check (true);
+          create policy "Event delete" on events for delete using (true);
+          insert into events(title) values ('Synthetic event');
+          SQL
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261201090000_restrict_event_writes.sql
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          set role anon;
+          do $$ begin
+            if (select count(*) from events) <> 1 then raise exception 'anon cannot read'; end if;
+            if has_table_privilege('events', 'INSERT') or has_table_privilege('events', 'UPDATE') or
+               has_table_privilege('events', 'DELETE') or has_table_privilege('events', 'TRUNCATE')
+              then raise exception 'anon has write grants'; end if;
+            raise notice 'anon read allowed, writes denied';
+          end $$;
+          reset role;
+          set role authenticated;
+          set request.jwt.claims = '{"role":"authenticated","user_metadata":{"is_admin":true}}';
+          do $$ begin
+            if (select count(*) from events) <> 1 then raise exception 'authenticated cannot read'; end if;
+            begin
+              insert into events(title) values ('Denied');
+              raise exception 'regular account inserted';
+            exception when insufficient_privilege then null;
+            end;
+            update events set title = 'Denied';
+            if found then raise exception 'regular account updated'; end if;
+            delete from events;
+            if found then raise exception 'regular account deleted'; end if;
+            raise notice 'regular account writes denied despite user_metadata flag';
+          end $$;
+          set request.jwt.claims = '{"role":"authenticated","app_metadata":{"is_admin":true}}';
+          do $$ declare event_id uuid; begin
+            insert into events(title, event_date, place_id) values ('Admin test', now(), null) returning id into event_id;
+            if event_id is null then raise exception 'admin insert failed'; end if;
+            update events set title = 'Edited' where id = event_id;
+            if not found then raise exception 'admin update failed'; end if;
+            delete from events where id = event_id;
+            if not found then raise exception 'admin delete failed'; end if;
+            raise notice 'admin insert, update, and delete allowed';
+          end $$;
+          SQL
