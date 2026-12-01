@@ -1,0 +1,42 @@
+name: Migration smoke test
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: local-test
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.39.2
+      - name: Apply a test migration twice
+        env:
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+        run: |
+          set -euo pipefail
+          export PGHOST=127.0.0.1 PGUSER=postgres PGPASSWORD=local-test
+          db_url="postgresql://postgres:local-test@127.0.0.1:${PGPORT}/postgres?sslmode=disable"
+          cd "$(mktemp -d)"
+          mkdir -p supabase/migrations
+          printf '%s\n' 'create table public.migration_smoke (id int primary key);' > supabase/migrations/20260101000000_smoke.sql
+          supabase db push --db-url "$db_url" --dry-run
+          supabase db push --db-url "$db_url" --yes
+          supabase db push --db-url "$db_url" --yes
+          test "$(psql -Atc "select count(*) from supabase_migrations.schema_migrations where version = '20260101000000'")" = 1
+          test "$(psql -Atc "select to_regclass('public.migration_smoke')")" = migration_smoke
