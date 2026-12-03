@@ -1,5 +1,6 @@
 "use client";
 
+import { EVENT_TIME_ZONE, parseEventDate, tyumenDay, tyumenTime } from "@/lib/event-time";
 import Image from "next/image";
 import posthog from "posthog-js";
 import {
@@ -930,27 +931,8 @@ function getResolvedCollectionItems(
   }, []);
 }
 
-function parseEventDate(value: string): Date | null {
-  if (!value) {
-    return null;
-  }
-
-  const date = new Date(value);
-
-  if (Number.isNaN(date.getTime())) {
-    return null;
-  }
-
-  return date;
-}
-
-function startOfLocalDay(date: Date): Date {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate());
-}
-
-function tyumenDay(date: Date) {
-  const parts = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Yekaterinburg", year: "numeric", month: "2-digit", day: "2-digit" });
-  return parts.format(date);
+function startOfTyumenDay(date: Date): Date {
+  return new Date(tyumenDay(date) + "T00:00:00Z");
 }
 
 function isSameLocalDay(value: string, target: Date): boolean {
@@ -965,21 +947,9 @@ function isSameLocalDay(value: string, target: Date): boolean {
 
 function addDays(date: Date, days: number): Date {
   const result = new Date(date);
-  result.setDate(result.getDate() + days);
+  result.setUTCDate(result.getUTCDate() + days);
 
   return result;
-}
-
-function nearestWeekendRange(reference = new Date()): { saturday: Date; sunday: Date } {
-  const today = startOfLocalDay(reference);
-  const day = today.getDay();
-  const daysUntilSaturday = (6 - day + 7) % 7;
-  const saturday = addDays(today, daysUntilSaturday);
-
-  return {
-    saturday,
-    sunday: addDays(saturday, 1)
-  };
 }
 
 function isInNearestWeekend(value: string): boolean {
@@ -1004,11 +974,11 @@ function isInThisWeek(value: string): boolean {
     return false;
   }
 
-  const today = startOfLocalDay(new Date());
-  const mondayOffset = (today.getDay() + 6) % 7;
+  const today = startOfTyumenDay(new Date());
+  const mondayOffset = (today.getUTCDay() + 6) % 7;
   const monday = addDays(today, -mondayOffset);
   const nextMonday = addDays(monday, 7);
-  const eventTime = startOfLocalDay(date).getTime();
+  const eventTime = startOfTyumenDay(date).getTime();
 
   return eventTime >= monday.getTime() && eventTime < nextMonday.getTime();
 }
@@ -1020,12 +990,12 @@ function isInNextWeek(value: string): boolean {
     return false;
   }
 
-  const today = startOfLocalDay(new Date());
-  const mondayOffset = (today.getDay() + 6) % 7;
+  const today = startOfTyumenDay(new Date());
+  const mondayOffset = (today.getUTCDay() + 6) % 7;
   const thisMonday = addDays(today, -mondayOffset);
   const nextMonday = addDays(thisMonday, 7);
   const followingMonday = addDays(nextMonday, 7);
-  const eventTime = startOfLocalDay(date).getTime();
+  const eventTime = startOfTyumenDay(date).getTime();
 
   return eventTime >= nextMonday.getTime() && eventTime < followingMonday.getTime();
 }
@@ -1037,10 +1007,10 @@ function isInCustomDateRange(value: string, range: DateRange): boolean {
     return false;
   }
 
-  const eventTime = startOfLocalDay(date).getTime();
-  const from = startOfLocalDay(new Date(`${range.from}T00:00:00`));
+  const eventTime = startOfTyumenDay(date).getTime();
+  const from = new Date(`${range.from}T00:00:00Z`);
   const to = range.to
-    ? startOfLocalDay(new Date(`${range.to}T00:00:00`))
+    ? new Date(`${range.to}T00:00:00Z`)
     : from;
 
   const start = Math.min(from.getTime(), to.getTime());
@@ -1086,13 +1056,14 @@ function formatDate(value: string): string {
     return "Дата уточняется";
   }
 
-  const date = new Date(value);
+  const date = parseEventDate(value);
 
-  if (Number.isNaN(date.getTime())) {
+  if (!date) {
     return value;
   }
 
   return new Intl.DateTimeFormat("ru-RU", {
+    timeZone: EVENT_TIME_ZONE,
     day: "numeric",
     month: "long"
   }).format(date);
@@ -1107,17 +1078,13 @@ function formatTime(value: string): string {
     return value.slice(0, 5);
   }
 
-  const date = new Date(value);
+  const date = parseEventDate(value);
 
-  if (Number.isNaN(date.getTime())) {
+  if (!date) {
     return value;
   }
 
-  return new Intl.DateTimeFormat("ru-RU", {
-    timeZone: "Asia/Yekaterinburg",
-    hour: "2-digit",
-    minute: "2-digit"
-  }).format(date);
+  return tyumenTime(date);
 }
 
 function normalizeImageUrl(value: string): string {
