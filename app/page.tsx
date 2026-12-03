@@ -552,20 +552,17 @@ export default function HomePage() {
           <HomeScreen
             todayEvents={todayEvents}
             weekendEvents={weekendEvents}
-            places={places}
-            isLoadingPlaces={isLoadingPlaces}
-            placesError={placesError}
+            collections={collections}
+            categories={eventCategoryFilters}
             featuredCollection={featuredHomeCollection}
-            isLoadingCollection={isLoadingCollections}
-            collectionsError={collectionsError}
             isLoading={isLoadingEvents}
             error={eventsError}
             onOpenEvent={openEvent}
-            onOpenPlace={openPlace}
             onOpenCollection={openCollection}
             onSeeTodayEvents={() => openEventsWithDateFilter("Сегодня")}
             onSeeWeekendEvents={() => openEventsWithDateFilter("Выходные")}
-            onSeePlaces={() => setActiveTab("places")}
+            onSeeUpcoming={() => openEventsWithDateFilter("Эта неделя")}
+            onCategory={(category) => { openEventsWithDateFilter("Все даты"); setEventsCategory(category); }}
           />
         ) : null}
 
@@ -951,6 +948,11 @@ function startOfLocalDay(date: Date): Date {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate());
 }
 
+function tyumenDay(date: Date) {
+  const parts = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Yekaterinburg", year: "numeric", month: "2-digit", day: "2-digit" });
+  return parts.format(date);
+}
+
 function isSameLocalDay(value: string, target: Date): boolean {
   const date = parseEventDate(value);
 
@@ -958,7 +960,7 @@ function isSameLocalDay(value: string, target: Date): boolean {
     return false;
   }
 
-  return startOfLocalDay(date).getTime() === startOfLocalDay(target).getTime();
+  return tyumenDay(date) === tyumenDay(target);
 }
 
 function addDays(date: Date, days: number): Date {
@@ -987,13 +989,12 @@ function isInNearestWeekend(value: string): boolean {
     return false;
   }
 
-  const eventDay = startOfLocalDay(date).getTime();
-  const { saturday, sunday } = nearestWeekendRange();
-
-  return (
-    eventDay === saturday.getTime() ||
-    eventDay === sunday.getTime()
-  );
+  const today = new Date(tyumenDay(new Date()) + "T00:00:00Z");
+  const offset = today.getUTCDay() === 0 ? -1 : 6 - today.getUTCDay();
+  today.setUTCDate(today.getUTCDate() + offset);
+  const saturday = today.toISOString().slice(0, 10);
+  today.setUTCDate(today.getUTCDate() + 1);
+  return [saturday, today.toISOString().slice(0, 10)].includes(tyumenDay(date));
 }
 
 function isInThisWeek(value: string): boolean {
@@ -1113,6 +1114,7 @@ function formatTime(value: string): string {
   }
 
   return new Intl.DateTimeFormat("ru-RU", {
+    timeZone: "Asia/Yekaterinburg",
     hour: "2-digit",
     minute: "2-digit"
   }).format(date);
@@ -1184,40 +1186,28 @@ function AppHeader({
 }
 
 function HomeScreen({
-  todayEvents,
-  weekendEvents,
-  places,
-  isLoadingPlaces,
-  placesError,
-  featuredCollection,
-  isLoadingCollection,
-  collectionsError,
-  isLoading,
-  error,
-  onOpenEvent,
-  onOpenPlace,
-  onOpenCollection,
-  onSeeTodayEvents,
-  onSeeWeekendEvents,
-  onSeePlaces
+  todayEvents, weekendEvents, featuredCollection, collections, categories,
+  isLoading, error, onOpenEvent, onOpenCollection, onSeeTodayEvents,
+  onSeeWeekendEvents, onSeeUpcoming, onCategory
 }: {
-  todayEvents: EventItem[];
-  weekendEvents: EventItem[];
-  places: PlaceItem[];
-  isLoadingPlaces: boolean;
-  placesError: string | null;
-  featuredCollection: Collection | null;
-  isLoadingCollection: boolean;
-  collectionsError: string | null;
-  isLoading: boolean;
-  error: string | null;
-  onOpenEvent: (event: EventItem) => void;
-  onOpenPlace: (place: PlaceItem) => void;
-  onOpenCollection: (collection: Collection) => void;
-  onSeeTodayEvents: () => void;
-  onSeeWeekendEvents: () => void;
-  onSeePlaces: () => void;
+  todayEvents: EventItem[]; weekendEvents: EventItem[]; featuredCollection: Collection | null;
+  collections: Collection[]; categories: string[];
+  isLoading: boolean; error: string | null;
+  onOpenEvent: (event: EventItem) => void; onOpenCollection: (collection: Collection) => void;
+  onSeeTodayEvents: () => void; onSeeWeekendEvents: () => void;
+  onSeeUpcoming: () => void; onCategory: (category: string) => void;
 }) {
+  const match = (title: string) => collections.find(item => normalizeCategoryName(item.title) === normalizeCategoryName(title));
+  const editorial = ["Новое в городе", "Планы на выходные", "Выбор Повода", "Особенные предложения", "Попробуй впервые"];
+  const ideas = [
+    { label: "Вкусно поесть", icon: Utensils, category: "Гастро" },
+    { label: "Вдохновиться", icon: Drama, category: "Выставки" },
+    { label: "Подвигаться", icon: Sparkles, category: "Спорт" },
+    { label: "Отдохнуть", icon: Armchair },
+    { label: "Попробовать новое", icon: Flower2 },
+    { label: "Познакомиться", icon: BriefcaseBusiness }
+  ];
+  const chip = "rounded-lg border border-[#f1dfdc] bg-white px-3 py-2 text-[12px] font-semibold disabled:opacity-50";
   return (
     <section>
       <div className="border-b border-[#ecdeda] bg-[#fffaf4] px-[18px] pb-[18px] pt-[24px]">
@@ -1225,13 +1215,13 @@ function HomeScreen({
           <p className="text-[29px] font-black uppercase leading-none tracking-[0.005em] text-[#090909]">
             ПОВОД<span className="text-[#e2343d]">.</span>
           </p>
-          <div className="mr-3 h-8 w-6 rounded-full bg-white/80 blur-[1px]" />
+          <span className="flex items-center gap-1 text-[13px] font-semibold text-[#766c69]"><MapPin size={15} />Тюмень</span>
         </div>
       </div>
 
       <div className="bg-gradient-to-b from-[#fff0ee] via-[#fff7f3] to-[#fffdfb] px-[18px] pb-[22px] pt-[42px]">
         <div className="flex items-start justify-between gap-2">
-          <h1 className="max-w-[230px] flex-1 text-[29px] font-black leading-[1.12] tracking-normal text-[#050505]">
+          <h1 className="max-w-[230px] flex-1 text-[23px] min-[380px]:text-[27px] font-black leading-[1.12] tracking-normal text-[#050505]">
             Наполняй дни
             <br />
             впечатлениями<span className="text-[#e2343d]">.</span>
@@ -1239,52 +1229,57 @@ function HomeScreen({
           <div className="w-[102px] shrink-0 pt-0 text-center">
             <AuthorAvatar />
             <p className="mt-[14px] text-[10.5px] font-black leading-[1.15] text-[#171313]">
-              Городское медиа
-              <br />
-              <span className="text-[10.5px] font-bold text-[#b78387]">
-                от Ксюши из Сибири
-              </span>
+              Ксюша из Сибири
             </p>
           </div>
         </div>
       </div>
 
-      <section className="px-[18px] pb-[30px] pt-0">
-        <HomeCollectionBanner
-          collection={featuredCollection}
-          isLoading={isLoadingCollection}
-          error={collectionsError}
-          onOpenCollection={onOpenCollection}
-        />
-        <PartnerMaterialBanner />
-      </section>
 
-      <SectionHeader title="Сегодня в Тюмени" action="Смотреть все" onAction={onSeeTodayEvents} />
-      <EventRail
-        events={todayEvents.slice(0, 4)}
-        isLoading={isLoading}
-        error={error}
-        emptyText="На сегодня событий пока нет."
-        onOpenEvent={onOpenEvent}
-      />
-
-      <SectionHeader title="Ближайшие выходные" action="Смотреть все" onAction={onSeeWeekendEvents} />
-      <EventRail
-        events={weekendEvents}
-        isLoading={isLoading}
-        error={error}
-        emptyText="На ближайшие выходные событий пока нет."
-        onOpenEvent={onOpenEvent}
-      />
-
-      <SectionHeader title="Локации" action="Смотреть все" onAction={onSeePlaces} />
-      <PlaceList
-        places={places}
-        isLoading={isLoadingPlaces}
-        error={placesError}
-        onOpenPlace={onOpenPlace}
-        limit={4}
-      />
+      <div className="grid gap-6 px-4 pb-6">
+        <div className="flex flex-wrap gap-2">
+          <button className={chip} onClick={onSeeTodayEvents}>Сегодня</button>
+          <button className={chip} onClick={onSeeWeekendEvents}>Выходные</button>
+          {["Бесплатно", "Вдвоём", "С детьми", "Одной"].map(label => {
+            const item = label === "Бесплатно" ? undefined : match(label);
+            return <button key={label} className={chip} disabled={!item} onClick={() => item && onOpenCollection(item)}>{label}</button>;
+          })}
+        </div>
+        <div className="flex min-h-[220px] flex-col justify-between rounded-lg border border-[#f1dfdc] bg-[#fff0ee] p-5">
+          <p className="text-[11px] font-black text-[#a76070]">ПОВОД ДНЯ · ДЕМО</p>
+          <div><h2 className="text-[25px] font-extrabold leading-tight">Устрой себе маленькое приключение.</h2><p className="mt-2 text-[13px] text-[#766c69]">Каждый день — новая идея</p></div>
+        </div>
+        <section>
+          <div className="mb-3 flex items-center justify-between"><h2 className="text-[17px] font-extrabold">Сегодня в городе</h2><button className="text-[12px] font-bold" onClick={onSeeTodayEvents}>Все</button></div>
+          {isLoading ? <WideSkeleton /> : error ? <StateMessage text="Не удалось загрузить события." /> : todayEvents.length ? (
+            <div className="grid grid-cols-2 gap-3">{todayEvents.slice(0, 2).map(event => (
+              <button key={event.id} onClick={() => onOpenEvent(event)} className="min-w-0 text-left">
+                <div className="relative aspect-[4/3] overflow-hidden rounded-lg"><EventImage event={event} /></div>
+                <h3 className="mt-2 break-words text-[13px] font-extrabold">{event.title}</h3>
+                <p className="text-[12px] text-[#766c69]">{event.time}</p>
+              </button>
+            ))}</div>
+          ) : <><StateMessage text="На сегодня событий нет" /><button className="mt-3 text-[12px] font-bold text-[#a76070]" onClick={onSeeUpcoming}>Ближайшие события</button></>}
+        </section>
+        <section>
+          <h2 className="mb-3 text-[17px] font-extrabold">Чего хочется?</h2>
+          <div className="grid grid-cols-2 gap-2">{ideas.map(({label, icon: Icon, category}) => {
+            const item = match(label);
+            const filter = categories.find(name => name === category);
+            return <button key={label} className={chip + " flex min-h-12 items-center gap-2 text-left"} disabled={!item && !filter} onClick={() => item ? onOpenCollection(item) : filter && onCategory(filter)}><Icon size={17} className="shrink-0 text-[#a76070]" /><span>{label}</span></button>;
+          })}</div>
+        </section>
+        {editorial.map(label => {
+          const item = match(label) ?? (label === "Выбор Повода" ? featuredCollection : null);
+          const weekend = label === "Планы на выходные";
+          const event = weekend ? weekendEvents[0] : undefined;
+          const action = weekend ? onSeeWeekendEvents : item ? () => onOpenCollection(item) : undefined;
+          return <section key={label} className="grid gap-3">
+            <h2><button className="flex w-full items-center justify-between gap-2 text-left text-[17px] font-extrabold" disabled={!action} onClick={action}>{label}<ArrowRight size={17} /></button></h2>
+            {item ? <LargeCollectionCard collection={item} onClick={() => onOpenCollection(item)} /> : event ? <FeaturedEventCard event={event} onClick={() => onOpenEvent(event)} /> : <div className="flex min-h-[132px] items-end rounded-lg border border-[#f1dfdc] bg-[#fff0ee] p-4 text-[12px] font-semibold text-[#766c69]">{weekend ? "На ближайшие выходные событий пока нет" : "Демо · материал появится здесь"}</div>}
+          </section>;
+        })}
+      </div>
     </section>
   );
 }
