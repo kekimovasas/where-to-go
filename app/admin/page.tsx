@@ -1,5 +1,6 @@
 "use client";
 
+import { EVENT_TIME_ZONE, parseEventDate, tyumenDay, tyumenTime } from "@/lib/event-time";
 import {
   CalendarDays,
   CheckCircle2,
@@ -112,37 +113,13 @@ function eventToForm(event: AdminEventRow): EventFormState {
 }
 
 function normalizeDateInput(value: string | null) {
-  if (!value) {
-    return "";
-  }
-
-  return value.slice(0, 10);
-}
-
-function normalizeTimeInput(value: string | null) {
-  if (!value) {
-    return "";
-  }
-
-  return value.slice(0, 5);
+  const date = parseEventDate(value ?? "");
+  return date ? tyumenDay(date) : value?.slice(0, 10) ?? "";
 }
 
 function normalizeTimeFromDateTime(value: string | null) {
-  if (!value) {
-    return "";
-  }
-
-  const date = new Date(value);
-
-  if (Number.isNaN(date.getTime())) {
-    const timeMatch = value.match(/T(\d{2}:\d{2})/);
-    return timeMatch?.[1] ?? "";
-  }
-
-  const hours = String(date.getHours()).padStart(2, "0");
-  const minutes = String(date.getMinutes()).padStart(2, "0");
-
-  return `${hours}:${minutes}`;
+  const date = parseEventDate(value ?? "");
+  return date ? tyumenTime(date) : value?.match(/T(\d{2}:\d{2})/)?.[1] ?? "";
 }
 
 function buildEventDateTime(occurrence: EventOccurrence) {
@@ -151,9 +128,9 @@ function buildEventDateTime(occurrence: EventOccurrence) {
   }
 
   const time = occurrence.start_time || "00:00";
-  const date = new Date(`${occurrence.event_date}T${time}:00`);
+  const date = parseEventDate(`${occurrence.event_date}T${time}:00`);
 
-  if (Number.isNaN(date.getTime())) {
+  if (!date) {
     return occurrence.event_date;
   }
 
@@ -165,13 +142,14 @@ function formatDate(value: string | null) {
     return "Дата не указана";
   }
 
-  const date = new Date(value);
+  const date = parseEventDate(value);
 
-  if (Number.isNaN(date.getTime())) {
+  if (!date) {
     return value;
   }
 
   return new Intl.DateTimeFormat("ru-RU", {
+    timeZone: EVENT_TIME_ZONE,
     day: "numeric",
     month: "long",
     year: "numeric"
